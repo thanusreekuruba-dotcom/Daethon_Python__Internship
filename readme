@@ -1,0 +1,24 @@
+# Project 1 — Superstore Sales Analysis
+
+## Objective
+Analyze customer purchase volume, monthly sales seasonality, category/region/segment performance, and discount sensitivity. Produce charts and at least five executive takeaways.
+
+## Dataset
+Download the Superstore CSV:
+https://www.datheon.in/datasets/superstore_sales.csv
+
+Save it as `data/superstore_sales.csv`.
+
+## Tools
+Python, Pandas, Matplotlib, Seaborn
+
+## Run
+```bash
+pip install -r requirements.txt
+python superstore_analysis.py
+```
+
+Charts and a Markdown executive summary are saved to `outputs/`.
+
+## Expected columns
+The script supports common Superstore column names such as `Order Date`, `Sales`, `Profit`, `Discount`, `Category`, `Region`, `Segment`, and `Order ID`. It normalizes common spelling/case variations.
