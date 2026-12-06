@@ -1,0 +1,52 @@
+-- Assumed tables: FactOrders, DimDate, DimCustomer, DimProduct
+-- Adjust column names to match the imported dataset.
+
+Total Sales =
+SUM ( FactOrders[Sales] )
+
+Total Profit =
+SUM ( FactOrders[Profit] )
+
+Total Orders =
+DISTINCTCOUNT ( FactOrders[Order ID] )
+
+Profit Margin % =
+DIVIDE ( [Total Profit], [Total Sales], 0 )
+
+Average Discount =
+AVERAGE ( FactOrders[Discount] )
+
+Sales Previous Year =
+CALCULATE (
+    [Total Sales],
+    SAMEPERIODLASTYEAR ( DimDate[Date] )
+)
+
+YoY Sales Growth % =
+DIVIDE (
+    [Total Sales] - [Sales Previous Year],
+    [Sales Previous Year],
+    0
+)
+
+Sales YTD =
+TOTALYTD ( [Total Sales], DimDate[Date] )
+
+Profit YTD =
+TOTALYTD ( [Total Profit], DimDate[Date] )
+
+Sales Rank by Product =
+RANKX (
+    ALL ( DimProduct[Product Name] ),
+    [Total Sales],
+    ,
+    DESC,
+    DENSE
+)
+
+Orders per Customer =
+DIVIDE (
+    [Total Orders],
+    DISTINCTCOUNT ( FactOrders[Customer ID] ),
+    0
+)
