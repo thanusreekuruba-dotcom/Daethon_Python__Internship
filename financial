@@ -1,0 +1,154 @@
+from pathlib import Path
+import re
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data" / "financial_sample.xlsx"
+OUT = BASE / "outputs"
+OUT.mkdir(exist_ok=True)
+ILLUSTRATIVE_BUDGET_GROWTH = 0.05  # Replace with approved budget data when available.
+sns.set_theme(style="whitegrid")
+
+def norm(s):
+    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+def main():
+    if not DATA.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {DATA}\nDownload from "
+            "https://www.datheon.in/datasets/financial_sample.xlsx "
+            "and save as data/financial_sample.xlsx"
+        )
+    df = pd.read_excel(DATA)
+    mapping = {norm(c): c for c in df.columns}
+    def find(*names):
+        for name in names:
+            if norm(name) in mapping:
+                return mapping[norm(name)]
+        return None
+
+    sales_col = find("Sales", "Gross Sales", "Revenue")
+    profit_col = find("Profit", "Net Profit")
+    cogs_col = find("COGS", "Cost of Goods Sold")
+    segment_col = find("Segment", "Business Segment")
+    country_col = find("Country", "Geography", "Region")
+    product_col = find("Product", "Product Line")
+    date_col = find("Date", "Order Date")
+    budget_col = find("Budget", "Budget Sales", "Sales Budget")
+
+    if not sales_col:
+        raise ValueError(f"Could not find Sales/Revenue column. Available: {list(df.columns)}")
+
+    df[sales_col] = pd.to_numeric(df[sales_col], errors="coerce")
+    df = df.dropna(subset=[sales_col]).copy()
+    if profit_col:
+        df[profit_col] = pd.to_numeric(df[profit_col], errors="coerce").fillna(0)
+    else:
+        df["Calculated Profit"] = 0
+        profit_col = "Calculated Profit"
+    if cogs_col:
+        df[cogs_col] = pd.to_numeric(df[cogs_col], errors="coerce").fillna(0)
+    else:
+        df["Calculated COGS"] = df[sales_col] - df[profit_col]
+        cogs_col = "Calculated COGS"
+
+    df["Actual Sales"] = df[sales_col]
+    if budget_col:
+        df["Budget Sales"] = pd.to_numeric(df[budget_col], errors="coerce")
+        df["Budget Source"] = "Dataset budget column"
+    else:
+        df["Budget Sales"] = df["Actual Sales"] / (1 + ILLUSTRATIVE_BUDGET_GROWTH)
+        df["Budget Source"] = "Illustrative baseline; replace with approved budget"
+
+    df["Sales Variance"] = df["Actual Sales"] - df["Budget Sales"]
+    df["Sales Variance %"] = np.where(
+        df["Budget Sales"] != 0,
+        df["Sales Variance"] / df["Budget Sales"],
+        np.nan
+    )
+    total_sales = df["Actual Sales"].sum()
+    total_profit = df[profit_col].sum()
+    total_cogs = df[cogs_col].sum()
+    gross_profit_pct = total_profit / total_sales if total_sales else 0
+    cogs_ratio = total_cogs / total_sales if total_sales else 0
+    total_budget = df["Budget Sales"].sum()
+    variance = total_sales - total_budget
+    variance_pct = variance / total_budget if total_budget else 0
+
+    def grouped_summary(col, output_name):
+        if not col:
+            return None
+        result = df.groupby(col, dropna=False).agg(
+            actual_sales=("Actual Sales", "sum"),
+            budget_sales=("Budget Sales", "sum"),
+            profit=(profit_col, "sum"),
+            cogs=(cogs_col, "sum")
+        ).reset_index()
+        result["sales_variance"] = result["actual_sales"] - result["budget_sales"]
+        result["sales_variance_pct"] = np.where(
+            result["budget_sales"] != 0,
+            result["sales_variance"] / result["budget_sales"], np.nan
+        )
+        result["gross_profit_pct"] = np.where(
+            result["actual_sales"] != 0, result["profit"] / result["actual_sales"], 0
+        )
+        result.to_csv(OUT / output_name, index=False)
+        return result
+
+    segment = grouped_summary(segment_col, "variance_by_segment.csv")
+    geography = grouped_summary(country_col, "variance_by_geography.csv")
+    product = grouped_summary(product_col, "variance_by_product.csv")
+
+    if date_col:
+        df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
+        df = df.dropna(subset=[date_col])
+        df["year_month"] = df[date_col].dt.to_period("M").astype(str)
+        monthly = df.groupby("year_month", as_index=False).agg(
+            actual_sales=("Actual Sales", "sum"), budget_sales=("Budget Sales", "sum")
+        )
+        monthly.to_csv(OUT / "monthly_actual_vs_budget.csv", index=False)
+        plt.figure(figsize=(12, 5))
+        plt.plot(monthly["year_month"], monthly["actual_sales"], marker="o", label="Actual")
+        plt.plot(monthly["year_month"], monthly["budget_sales"], marker="o", label="Budget")
+        plt.title("Monthly Actual Sales vs Budget")
+        plt.xticks(rotation=60, ha="right"); plt.ylabel("Sales"); plt.legend()
+        plt.tight_layout(); plt.savefig(OUT / "monthly_actual_vs_budget.png", dpi=220); plt.close()
+
+    # Waterfall-style bridge at total level (illustrative components from actual totals).
+    labels = ["Gross Sales", "COGS", "Profit"]
+    values = [total_sales, -total_cogs, total_profit]
+    plt.figure(figsize=(8, 5))
+    plt.bar(labels, values)
+    plt.title("Financial Overview: Sales, COGS and Profit")
+    plt.ylabel("Amount")
+    plt.tight_layout(); plt.savefig(OUT / "financial_overview.png", dpi=220); plt.close()
+
+    takeaways = [
+        f"Actual sales: {total_sales:,.2f}; budget sales: {total_budget:,.2f}.",
+        f"Sales variance: {variance:,.2f} ({variance_pct:.1%} versus budget).",
+        f"Profit: {total_profit:,.2f}; gross profit ratio: {gross_profit_pct:.1%}.",
+        f"COGS ratio: {cogs_ratio:.1%} of actual sales.",
+        f"Budget source: {df['Budget Source'].iloc[0]}. Verify this before publishing variance conclusions."
+    ]
+    report = [
+        "# Financial KPI & Variance Analysis — Executive Summary", "",
+        f"- Actual sales: {total_sales:,.2f}",
+        f"- Budget sales: {total_budget:,.2f}",
+        f"- Sales variance: {variance:,.2f} ({variance_pct:.1%})",
+        f"- Profit: {total_profit:,.2f}",
+        f"- Gross profit ratio: {gross_profit_pct:.1%}",
+        f"- COGS ratio: {cogs_ratio:.1%}", "",
+        "## Executive takeaways", ""
+    ] + [f"{i+1}. {x}" for i, x in enumerate(takeaways)] + [
+        "", "## Important data note", "",
+        "If the workbook did not contain a budget field, the script used an illustrative 5% growth baseline. This is a demonstration only, not an actual approved budget. Replace it with real budget data before making business decisions."
+    ]
+    (OUT / "executive_summary.md").write_text("\n".join(report), encoding="utf-8")
+    print("\n".join(report))
+    print(f"\nCompleted. Outputs saved in: {OUT}")
+
+if __name__ == "__main__":
+    main()
