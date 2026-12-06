@@ -1,0 +1,17 @@
+# Project 2 — Superstore Executive Dashboard (Power BI)
+
+## Objective
+Build an interactive executive dashboard with KPI scorecards, date and region slicers, monthly sales trends, category/sub-category treemap, and product profitability matrix.
+
+## Dataset
+https://www.datheon.in/datasets/superstore_sales.csv
+
+Load the CSV into Power BI Desktop using **Home → Get Data → Text/CSV**.
+
+## Included files
+- `DAX_Measures.dax` — core measures
+- `PowerQuery_M_Starter.txt` — Power Query starter
+- `Data_Model_Guide.md` — star-schema relationships and report layout
+
+## Important
+This repository provides the implementation code and build guide. Open Power BI Desktop, create the model and visuals, then save your own `.pbix` file. A real editable `.pbix` must be created in Power BI Desktop.
