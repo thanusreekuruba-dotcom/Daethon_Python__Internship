@@ -1,0 +1,136 @@
+from pathlib import Path
+import re
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data" / "telco_customer_churn.csv"
+OUT = BASE / "outputs"
+OUT.mkdir(exist_ok=True)
+sns.set_theme(style="whitegrid")
+
+def normalize_columns(df):
+    df.columns = [re.sub(r"[^a-z0-9]", "", c.lower()) for c in df.columns]
+    aliases = {
+        "customerid": "customerid", "tenure": "tenure",
+        "contract": "contract", "paymentmethod": "paymentmethod",
+        "monthlycharges": "monthlycharges", "churn": "churn",
+        "internetservice": "internetservice", "techsupport": "techsupport",
+        "totalcharges": "totalcharges"
+    }
+    return df.rename(columns={c: aliases[c] for c in df.columns if c in aliases})
+
+def main():
+    if not DATA.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {DATA}\nDownload from "
+            "https://www.datheon.in/datasets/telco_customer_churn.csv "
+            "and save as data/telco_customer_churn.csv"
+        )
+    df = normalize_columns(pd.read_csv(DATA))
+    required = ["tenure", "contract", "paymentmethod", "monthlycharges", "churn"]
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}. Found: {list(df.columns)}")
+
+    df["tenure"] = pd.to_numeric(df["tenure"], errors="coerce")
+    df["monthlycharges"] = pd.to_numeric(df["monthlycharges"], errors="coerce")
+    df = df.dropna(subset=["tenure", "monthlycharges", "churn"]).copy()
+    df["churn_flag"] = df["churn"].astype(str).str.strip().str.lower().isin(["yes", "1", "true"])
+    df["tenure_cohort"] = pd.cut(
+        df["tenure"], bins=[-1, 12, 24, 36, 48, 60, np.inf],
+        labels=["0-12", "13-24", "25-36", "37-48", "49-60", "61+"]
+    )
+
+    total = len(df)
+    churned = int(df["churn_flag"].sum())
+    churn_rate = churned / total if total else 0
+
+    def segment_summary(column):
+        result = df.groupby(column, dropna=False).agg(
+            customers=("churn_flag", "size"),
+            churned=("churn_flag", "sum"),
+            avg_monthly_charges=("monthlycharges", "mean")
+        ).reset_index()
+        result["churn_rate"] = result["churned"] / result["customers"]
+        return result.sort_values("churn_rate", ascending=False)
+
+    summaries = {}
+    for col in ["tenure_cohort", "contract", "paymentmethod", "internetservice", "techsupport"]:
+        if col in df.columns:
+            summaries[col] = segment_summary(col)
+            summaries[col].to_csv(OUT / f"churn_by_{col}.csv", index=False)
+
+    # Churn by tenure cohort
+    cohort = summaries["tenure_cohort"]
+    plt.figure(figsize=(9, 5))
+    sns.barplot(data=cohort, x="tenure_cohort", y="churn_rate", hue="tenure_cohort", legend=False)
+    plt.title("Churn Rate by Tenure Cohort")
+    plt.xlabel("Tenure (months)"); plt.ylabel("Churn Rate")
+    plt.gca().yaxis.set_major_formatter(plt.FuncFormatter(lambda y, _: f"{y:.0%}"))
+    plt.tight_layout(); plt.savefig(OUT / "churn_by_tenure.png", dpi=220); plt.close()
+
+    # Contract type
+    contract = summaries["contract"]
+    plt.figure(figsize=(9, 5))
+    sns.barplot(data=contract, x="contract", y="churn_rate", hue="contract", legend=False)
+    plt.title("Churn Rate by Contract Type")
+    plt.xlabel("Contract"); plt.ylabel("Churn Rate")
+    plt.xticks(rotation=15)
+    plt.gca().yaxis.set_major_formatter(plt.FuncFormatter(lambda y, _: f"{y:.0%}"))
+    plt.tight_layout(); plt.savefig(OUT / "churn_by_contract.png", dpi=220); plt.close()
+
+    # Churn by monthly charges
+    plt.figure(figsize=(9, 5))
+    sns.boxplot(data=df, x="churn_flag", y="monthlycharges")
+    plt.title("Monthly Charges by Churn Status")
+    plt.xlabel("Churned (False = No, True = Yes)"); plt.ylabel("Monthly Charges")
+    plt.tight_layout(); plt.savefig(OUT / "monthly_charges_by_churn.png", dpi=220); plt.close()
+
+    # Service risk heatmap when service columns are present
+    service_cols = [c for c in ["internetservice", "techsupport"] if c in df.columns]
+    if len(service_cols) == 2:
+        heat = df.pivot_table(index="internetservice", columns="techsupport",
+                              values="churn_flag", aggfunc="mean", observed=False)
+        plt.figure(figsize=(8, 5))
+        sns.heatmap(heat, annot=True, fmt=".1%", cmap="Reds", vmin=0, vmax=1)
+        plt.title("Churn Rate by Internet Service and Tech Support")
+        plt.tight_layout(); plt.savefig(OUT / "service_churn_heatmap.png", dpi=220); plt.close()
+
+    # Executive takeaways from actual data
+    contract_top = contract.iloc[0]
+    tenure_top = cohort.iloc[0]
+    payment_top = summaries.get("paymentmethod", pd.DataFrame()).head(1)
+    takeaways = [
+        f"Overall churn rate: {churn_rate:.1%} ({churned:,} of {total:,} customers).",
+        f"Highest-churn contract group: {contract_top['contract']} ({contract_top['churn_rate']:.1%}).",
+        f"Highest-churn tenure cohort: {tenure_top['tenure_cohort']} months ({tenure_top['churn_rate']:.1%}).",
+    ]
+    if not payment_top.empty:
+        p = payment_top.iloc[0]
+        takeaways.append(f"Highest-churn payment method: {p['paymentmethod']} ({p['churn_rate']:.1%}).")
+    if "internetservice" in summaries:
+        s = summaries["internetservice"].iloc[0]
+        takeaways.append(f"Highest-churn internet service group: {s['internetservice']} ({s['churn_rate']:.1%}).")
+    if "techsupport" in summaries:
+        s = summaries["techsupport"].iloc[0]
+        takeaways.append(f"Highest-churn tech-support group: {s['techsupport']} ({s['churn_rate']:.1%}).")
+
+    report = [
+        "# Telecom Customer Churn — Executive Summary", "",
+        f"- Customers analyzed: {total:,}",
+        f"- Churned customers: {churned:,}",
+        f"- Baseline churn rate: {churn_rate:.1%}", "",
+        "## Executive takeaways", ""
+    ] + [f"{i+1}. {x}" for i, x in enumerate(takeaways)] + [
+        "", "## Interpretation", "",
+        "Use the segment tables to prioritize retention experiments. Segment-level churn rates describe association, not causation. Validate findings with customer-level context before making policy changes."
+    ]
+    (OUT / "executive_summary.md").write_text("\n".join(report), encoding="utf-8")
+    print("\n".join(report))
+    print(f"\nCompleted. Outputs saved in: {OUT}")
+
+if __name__ == "__main__":
+    main()
