@@ -1,0 +1,38 @@
+-- Assumed fact table: Financials
+-- Adjust names to match your imported workbook.
+
+Total Sales =
+SUM ( Financials[Sales] )
+
+Total Profit =
+SUM ( Financials[Profit] )
+
+Total COGS =
+SUM ( Financials[COGS] )
+
+Gross Profit % =
+DIVIDE ( [Total Profit], [Total Sales], 0 )
+
+COGS Ratio =
+DIVIDE ( [Total COGS], [Total Sales], 0 )
+
+Budget Sales =
+SUM ( Financials[Budget] )
+
+Sales Variance =
+[Total Sales] - [Budget Sales]
+
+Sales Variance % =
+DIVIDE ( [Sales Variance], [Budget Sales], 0 )
+
+Segment Margin =
+DIVIDE ( [Total Profit], [Total Sales], 0 )
+
+-- What-if parameter measure:
+-- Create a Power BI What-if parameter named Scenario Growth (%)
+-- and use its generated value column below.
+Scenario Growth % =
+SELECTEDVALUE ( 'Scenario Growth (%)'[Scenario Growth (%) Value], 0 )
+
+Scenario Forecast Sales =
+[Total Sales] * ( 1 + [Scenario Growth %] )
