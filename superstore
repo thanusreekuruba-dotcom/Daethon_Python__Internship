@@ -1,0 +1,39 @@
+# Data Model & Dashboard Build Guide
+
+## Star schema
+Create one fact table and dimensions:
+
+- **FactOrders**: Order ID, Order Date, Customer ID, Product ID, Sales, Quantity, Discount, Profit
+- **DimCustomer**: Customer ID, Customer Name, Segment
+- **DimProduct**: Product ID, Product Name, Category, Sub-Category
+- **DimDate**: Date, Year, Quarter, Month Number, Month Name, Year-Month
+
+Create one-to-many, single-direction relationships from each dimension to FactOrders:
+- DimDate[Date] → FactOrders[Order Date]
+- DimCustomer[Customer ID] → FactOrders[Customer ID]
+- DimProduct[Product ID] → FactOrders[Product ID]
+
+Mark DimDate as the date table. Sort Month Name by Month Number.
+
+## Date table DAX
+```DAX
+DimDate =
+ADDCOLUMNS (
+    CALENDAR ( MIN ( FactOrders[Order Date] ), MAX ( FactOrders[Order Date] ) ),
+    "Year", YEAR ( [Date] ),
+    "Month Number", MONTH ( [Date] ),
+    "Month Name", FORMAT ( [Date], "MMM" ),
+    "Quarter", "Q" & FORMAT ( [Date], "Q" ),
+    "Year-Month", FORMAT ( [Date], "YYYY-MM" )
+)
+```
+
+## Suggested report page
+- KPI cards: Total Sales, Total Profit, Total Orders, Profit Margin %
+- Line chart: Sales by Year-Month
+- Treemap: Sales by Category and Sub-Category
+- Matrix: Product, Sales, Profit, Profit Margin %
+- Bar chart: Sales and Profit by Region
+- Slicers: Date, Region, Segment, Category
+
+Use the DAX measures in `DAX_Measures.dax`. Validate totals against the source data before publishing.
