@@ -1,0 +1,20 @@
+
+## Objective
+Analyze actual financial performance against budget across geography and product lines. Calculate gross profit, COGS ratio, segment margins, revenue bridge and scenario estimates.
+
+## Dataset
+Download the Microsoft Financial Sample workbook:
+https://www.datheon.in/datasets/financial_sample.xlsx
+
+Save it as `data/financial_sample.xlsx`.
+
+## Run Python analysis
+```bash
+pip install -r requirements.txt
+python financial_variance_analysis.py
+```
+
+The script detects common Microsoft Financial Sample column names and creates summaries/charts. The original Microsoft sample commonly contains Sales, COGS, Profit, Segment, Country, Product, and Date; it may not include a budget column. If there is no Budget column, the script creates a clearly labelled illustrative budget baseline using a configurable percentage. Replace it with approved budget data for real variance reporting.
+
+## Power BI
+Use `DAX_Measures.dax` for measures and `Scenario_Model_Guide.md` for what-if parameter setup.
