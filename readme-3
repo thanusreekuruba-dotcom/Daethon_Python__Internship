@@ -1,0 +1,16 @@
+
+## Objective
+Measure baseline churn, compare churn by tenure cohort, contract type, payment method and services, and identify high-risk customer groups.
+
+## Dataset
+https://www.datheon.in/datasets/telco_customer_churn.csv
+
+Save the downloaded file as `data/telco_customer_churn.csv`.
+
+## Run
+```bash
+pip install -r requirements.txt
+python telco_churn_analysis.py
+```
+
+The script saves charts, segment summaries, and an executive Markdown report in `outputs/`.
