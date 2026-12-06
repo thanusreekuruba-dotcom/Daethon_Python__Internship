@@ -1,0 +1,12 @@
+# Power BI Scenario Modeling Guide
+
+1. Import the financial workbook and confirm the Sales, Profit, COGS, Segment, Country, Product and Date fields.
+2. Add a real Budget field/table if the source file does not include budget values. Do not label an illustrative baseline as an actual budget.
+3. In Power BI Desktop choose **Modeling → New parameter → Numeric range**.
+4. Name it `Scenario Growth (%)`; choose a range such as -20% to 20%, with a 1% increment.
+5. Use the generated parameter field in a slicer.
+6. Add the `Scenario Forecast Sales` measure from `DAX_Measures.dax`.
+7. Suggested visuals: KPI cards, actual-vs-budget waterfall, variance by geography, variance by product, gross profit trend, and scenario forecast card.
+
+## Suggested measures
+See `DAX_Measures.dax`. Adjust table and column names to match your data model.
