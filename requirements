@@ -1,0 +1,157 @@
+from pathlib import Path
+import re
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data" / "superstore_sales.csv"
+OUT = BASE / "outputs"
+OUT.mkdir(exist_ok=True)
+sns.set_theme(style="whitegrid")
+
+def load_data(path):
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {path}\nDownload it from "
+            "https://www.datheon.in/datasets/superstore_sales.csv "
+            "and save it as data/superstore_sales.csv"
+        )
+    df = pd.read_csv(path)
+    # Match columns without depending on capitalization or spaces.
+    lookup = {re.sub(r"[^a-z0-9]", "", c.lower()): c for c in df.columns}
+    aliases = {
+        "orderdate": ["orderdate", "date"],
+        "sales": ["sales", "revenue"],
+        "profit": ["profit"],
+        "discount": ["discount"],
+        "category": ["category", "productcategory"],
+        "region": ["region"],
+        "segment": ["segment", "customersegment"],
+        "orderid": ["orderid", "ordernumber"],
+        "customerid": ["customerid", "clientid"],
+    }
+    rename = {}
+    for standard, candidates in aliases.items():
+        for candidate in candidates:
+            if candidate in lookup:
+                rename[lookup[candidate]] = standard
+                break
+    df = df.rename(columns=rename)
+    required = ["orderdate", "sales", "profit", "discount"]
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}. Found: {list(df.columns)}")
+    df["orderdate"] = pd.to_datetime(df["orderdate"], errors="coerce")
+    for col in ["sales", "profit", "discount"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=["orderdate", "sales", "profit"])
+    for col in ["category", "region", "segment"]:
+        if col not in df.columns:
+            df[col] = "Unknown"
+        df[col] = df[col].fillna("Unknown").astype(str)
+    if "orderid" not in df.columns:
+        df["orderid"] = np.arange(1, len(df) + 1)
+    df["year_month"] = df["orderdate"].dt.to_period("M").astype(str)
+    return df
+
+def save_plot(filename):
+    plt.tight_layout()
+    plt.savefig(OUT / filename, dpi=220, bbox_inches="tight")
+    plt.close()
+
+def main():
+    df = load_data(DATA)
+    # Null handling: numeric measures are coerced; required date/sales/profit rows removed.
+    # Optional discount values are filled with the median to preserve usable rows.
+    df["discount"] = df["discount"].fillna(df["discount"].median())
+
+    monthly = df.groupby("year_month", as_index=False).agg(
+        sales=("sales", "sum"), profit=("profit", "sum")
+    )
+    category = df.groupby("category", as_index=False).agg(
+        sales=("sales", "sum"), profit=("profit", "sum"), orders=("orderid", "nunique")
+    ).sort_values("sales", ascending=False)
+    region = df.groupby("region", as_index=False).agg(
+        sales=("sales", "sum"), profit=("profit", "sum")
+    ).sort_values("sales", ascending=False)
+    segment = df.groupby("segment", as_index=False).agg(
+        sales=("sales", "sum"), profit=("profit", "sum"), orders=("orderid", "nunique")
+    ).sort_values("sales", ascending=False)
+
+    # Monthly sales velocity
+    plt.figure(figsize=(12, 5))
+    sns.lineplot(data=monthly, x="year_month", y="sales", marker="o")
+    plt.title("Monthly Sales Trend")
+    plt.xlabel("Year-Month"); plt.ylabel("Sales")
+    plt.xticks(rotation=60, ha="right")
+    save_plot("monthly_sales_trend.png")
+
+    # Category revenue
+    plt.figure(figsize=(9, 5))
+    sns.barplot(data=category, x="category", y="sales", hue="category", legend=False)
+    plt.title("Sales by Product Category")
+    plt.xlabel("Category"); plt.ylabel("Sales")
+    save_plot("sales_by_category.png")
+
+    # Region profitability
+    plt.figure(figsize=(9, 5))
+    sns.barplot(data=region, x="region", y="profit", hue="region", legend=False)
+    plt.title("Profit by Region")
+    plt.xlabel("Region"); plt.ylabel("Profit")
+    save_plot("profit_by_region.png")
+
+    # Discount sensitivity
+    plt.figure(figsize=(9, 5))
+    sns.scatterplot(data=df, x="discount", y="profit", alpha=0.45)
+    sns.regplot(data=df, x="discount", y="profit", scatter=False, color="red")
+    plt.title("Discount vs Profit")
+    plt.xlabel("Discount"); plt.ylabel("Profit")
+    save_plot("discount_vs_profit.png")
+
+    # Summary tables
+    category.to_csv(OUT / "category_summary.csv", index=False)
+    region.to_csv(OUT / "region_summary.csv", index=False)
+    segment.to_csv(OUT / "segment_summary.csv", index=False)
+    monthly.to_csv(OUT / "monthly_sales_summary.csv", index=False)
+
+    total_sales = df["sales"].sum()
+    total_profit = df["profit"].sum()
+    total_orders = df["orderid"].nunique()
+    profit_margin = total_profit / total_sales if total_sales else 0
+    corr = df[["discount", "profit"]].corr().iloc[0, 1]
+    best_category = category.iloc[0]
+    best_region = region.sort_values("profit", ascending=False).iloc[0]
+    best_segment = segment.iloc[0]
+    loss_categories = category[category["profit"] < 0]["category"].tolist()
+
+    takeaways = [
+        f"Total sales were {total_sales:,.2f} across {total_orders:,} distinct orders.",
+        f"Total profit was {total_profit:,.2f}, giving an overall profit margin of {profit_margin:.1%}.",
+        f"{best_category['category']} generated the highest category sales ({best_category['sales']:,.2f}).",
+        f"{best_region['region']} had the highest regional profit ({best_region['profit']:,.2f}).",
+        f"{best_segment['segment']} was the largest segment by sales ({best_segment['sales']:,.2f}).",
+        f"Discount-profit correlation was {corr:.2f}; correlation is directional, not proof of causation.",
+        f"Categories with negative total profit: {', '.join(loss_categories) if loss_categories else 'None'}.",
+    ]
+    summary = [
+        "# Superstore Sales Analysis — Executive Summary", "",
+        f"- **Rows analyzed:** {len(df):,}",
+        f"- **Total sales:** {total_sales:,.2f}",
+        f"- **Total profit:** {total_profit:,.2f}",
+        f"- **Distinct orders:** {total_orders:,}",
+        f"- **Profit margin:** {profit_margin:.1%}", "",
+        "## Executive takeaways", ""
+    ] + [f"{i+1}. {item}" for i, item in enumerate(takeaways)] + [
+        "", "## Generated outputs", "",
+        "- `monthly_sales_trend.png`", "- `sales_by_category.png`",
+        "- `profit_by_region.png`", "- `discount_vs_profit.png`",
+        "- CSV summary tables for category, region, segment, and month."
+    ]
+    (OUT / "executive_summary.md").write_text("\n".join(summary), encoding="utf-8")
+    print("\n".join(summary))
+    print(f"\nCompleted. Outputs saved in: {OUT}")
+
+if __name__ == "__main__":
+    main()
